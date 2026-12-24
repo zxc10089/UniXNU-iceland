@@ -1,0 +1,108 @@
+name: Generate macOS Data seed
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/seed-macos-data.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      UNIXNU_DEVICE: ${{ github.workspace }}/device
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+
+      - name: Check out UniXNU build scripts
+        uses: actions/checkout@v4
+        with:
+          repository: zhangxucheng018/UniXNU
+          ref: main
+          path: unixnu
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install ipsw tool
+        run: brew install blacktop/tap/ipsw
+
+      - name: Download and decode macOS OS disk image
+        id: os
+        run: |
+          cd "$GITHUB_WORKSPACE/unixnu"
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from unixnu.cli import parser
+          from unixnu.config import Context
+          from unixnu.ipsw import Ipsw
+          ctx = Context(parser().parse_args(['ipsw', 'info']))
+          path = Ipsw(ctx).disk_image('OS')
+          Path('os_image.txt').write_text(str(path) + '\n')
+          PY
+          OS_IMAGE=$(cat os_image.txt)
+          echo "os_image=$OS_IMAGE" >> "$GITHUB_OUTPUT"
+          ls -lh "$OS_IMAGE"
+
+      - name: Generate Data seed
+        env:
+          OS_IMAGE: ${{ steps.os.outputs.os_image }}
+        run: |
+          PYTHON=$(command -v python3)
+          sudo "$PYTHON" "$GITHUB_WORKSPACE/unixnu/scripts/make-macos-data-seed.py" \
+            "$OS_IMAGE" \
+            "$RUNNER_TEMP/data.dbr" \
+            --gib 128 \
+            --skip-setup \
+            --volume-uuid 0D5A03BA-A045-4978-B6C0-F38FEBD8EC96
+          sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/data.dbr"
+          ls -lh "$RUNNER_TEMP/data.dbr"
+          shasum -a 256 "$RUNNER_TEMP/data.dbr" | tee "$RUNNER_TEMP/data.dbr.sha256"
+
+      - name: Verify Data seed
+        env:
+          SEED: ${{ runner.temp }}/data.dbr
+        run: |
+          cd "$GITHUB_WORKSPACE/unixnu"
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from unixnu.runtime import seed_uuid
+          sys.path.insert(0, 'drivers/DarwinBoot/Test')
+          import packed_ramdisk
+          seed = Path(os.environ['SEED'])
+          uuid = seed_uuid(Path('.'), seed)
+          meta, header = packed_ramdisk.inspect(seed)
+          assert uuid == '0D5A03BA-A045-4978-B6C0-F38FEBD8EC96', uuid
+          assert header[32:36] == b'NXSB', header[32:36]
+          print(json.dumps({'uuid': uuid, **meta}, indent=2))
+          print('VOLUME_HASH=' + meta['sha256'])
+          PY
+
+      - name: Upload Data seed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-data-dbr
+          path: |
+            ${{ runner.temp }}/data.dbr
+            ${{ runner.temp }}/data.dbr.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
