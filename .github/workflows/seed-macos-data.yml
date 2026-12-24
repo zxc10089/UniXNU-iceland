@@ -39,6 +39,14 @@ jobs:
       - name: Install ipsw tool
         run: brew install blacktop/tap/ipsw
 
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /Applications/Xcode*.app
+          sudo rm -rf /Library/Developer/CoreSimulator/Images /Library/Developer/CoreSimulator/Volumes
+          rm -rf "$HOME/Library/Developer/CoreSimulator" "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Caches/Homebrew"
+          df -h /
+
       - name: Download and decode macOS OS disk image
         id: os
         run: |
@@ -73,6 +81,7 @@ jobs:
             --skip-setup \
             --volume-uuid 0D5A03BA-A045-4978-B6C0-F38FEBD8EC96
           sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/data.dbr"
+          rm -f "$OS_IMAGE"
           ls -lh "$RUNNER_TEMP/data.dbr"
           shasum -a 256 "$RUNNER_TEMP/data.dbr" | tee "$RUNNER_TEMP/data.dbr.sha256"
           df -h /
@@ -111,4 +120,4 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-# retry 4
+# retry 5
