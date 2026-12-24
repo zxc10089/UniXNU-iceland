@@ -19,12 +19,12 @@ jobs:
       UNIXNU_DEVICE: ${{ github.workspace }}/device
     steps:
       - name: Check out device repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: device
 
       - name: Check out UniXNU build scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: zhangxucheng018/UniXNU
           ref: main
@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: "3.13"
 
@@ -43,6 +43,7 @@ jobs:
         id: os
         run: |
           cd "$GITHUB_WORKSPACE/unixnu"
+          df -h /
           python3 - <<'PY'
           import sys
           from pathlib import Path
@@ -57,6 +58,8 @@ jobs:
           OS_IMAGE=$(cat os_image.txt)
           echo "os_image=$OS_IMAGE" >> "$GITHUB_OUTPUT"
           ls -lh "$OS_IMAGE"
+          find out/ipsw -type f \( -name '*.aea' -o -name '*.aea.json' \) -delete 2>/dev/null || true
+          df -h /
 
       - name: Generate Data seed
         env:
@@ -72,6 +75,7 @@ jobs:
           sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/data.dbr"
           ls -lh "$RUNNER_TEMP/data.dbr"
           shasum -a 256 "$RUNNER_TEMP/data.dbr" | tee "$RUNNER_TEMP/data.dbr.sha256"
+          df -h /
 
       - name: Verify Data seed
         env:
@@ -97,7 +101,7 @@ jobs:
           PY
 
       - name: Upload Data seed artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: iceland-data-dbr
           path: |
