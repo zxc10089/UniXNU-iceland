@@ -79,12 +79,14 @@ jobs:
           curl -LsSf --retry 3 https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj -C "$RUNNER_TEMP/mm" bin/micromamba
           MM="$RUNNER_TEMP/mm/bin/micromamba"
           "$MM" --version
-          "$MM" create -y -p "$RUNNER_TEMP/toolchain" -c conda-forge --override-channels 'llvm-tools>=21' 'glslang>=16' 'bison>=3.8'
+          "$MM" create -y -p "$RUNNER_TEMP/toolchain" -c conda-forge --override-channels 'llvm-tools>=21' 'glslang>=16' 'bison>=3.8' 'shaderc>=2023.4' 'spirv-tools>=2023.2'
           echo "$RUNNER_TEMP/toolchain/bin" >> "$GITHUB_PATH"
-          ls "$RUNNER_TEMP/toolchain/bin" | grep -E 'llvm|glslang|bison' | head -40
+          ls "$RUNNER_TEMP/toolchain/bin" | grep -E 'llvm|glslang|bison|glslc|spirv' | head -60
           "$RUNNER_TEMP/toolchain/bin/llvm-as" --version | head -3
           "$RUNNER_TEMP/toolchain/bin/llvm-objcopy" --version | head -2
           "$RUNNER_TEMP/toolchain/bin/glslangValidator" --version | head -2
+          "$RUNNER_TEMP/toolchain/bin/glslc" --version | head -2
+          "$RUNNER_TEMP/toolchain/bin/spirv-val" --version | head -2
           "$RUNNER_TEMP/toolchain/bin/bison" --version | head -1
 
       - name: Ensure Rust 1.98 with rust-src
@@ -134,7 +136,7 @@ jobs:
       - name: Build runtime inputs
         run: |
           export PATH="$RUNNER_TEMP/toolchain/bin:$HOME/.cargo/bin:$PATH"
-          command -v llvm-as llvm-objcopy glslangValidator bison cargo ipsw
+          command -v llvm-as llvm-objcopy glslangValidator glslc spirv-val bison cargo ipsw
           cd "$GITHUB_WORKSPACE/unixnu"
           set +e
           ./unixnu build runtime -D "$GITHUB_WORKSPACE/device" --data-ramdisk "$RUNNER_TEMP/data.dbr" > "$RUNNER_TEMP/runtime-build.log" 2>&1
@@ -176,7 +178,7 @@ jobs:
           WORK="$GITHUB_WORKSPACE/unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos"
           OUT="$RUNNER_TEMP/debug"
           mkdir -p "$OUT"
-          for spec in "$RUNNER_TEMP/runtime-build.log:runtime-build.log" "$WORK/logs/runtime.log:runtime.log" "$WORK/tree/.cache/mesa-tu-macos27-configure.log:mesa-configure.log" "$WORK/tree/.cache/mesa-tu-macos27-build.log:mesa-build.log"; do
+          for spec in "$RUNNER_TEMP/runtime-build.log:runtime-build.log" "$WORK/logs/runtime.log:runtime.log" "$WORK/tree/.cache/mesa-tu-macos27-configure.log:mesa-configure.log" "$WORK/tree/.cache/mesa-tu-macos27-build.log:mesa-build.log" "$WORK/tree/build/adreno-metal-bridge/build-macos27.log:bridge-build.log"; do
             src="${spec%%:*}"; dst="${spec##*:}"
             if [ -f "$src" ]; then cp "$src" "$OUT/$dst"; fi
           done
@@ -220,4 +222,4 @@ jobs:
             --repo "$GH_REPO" \
             --clobber
 
-# runtime 7
+# runtime 8
