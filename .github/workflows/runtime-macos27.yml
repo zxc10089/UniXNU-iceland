@@ -115,12 +115,21 @@ jobs:
           ./unixnu build runtime -D "$GITHUB_WORKSPACE/device" --data-ramdisk "$RUNNER_TEMP/data.dbr" > "$RUNNER_TEMP/runtime-build.log" 2>&1
           status=$?
           if [ "$status" -ne 0 ]; then
-            python3 - "$RUNNER_TEMP/runtime-build.log" <<'PY'
+            python3 - "$RUNNER_TEMP/runtime-build.log" "$GITHUB_WORKSPACE/unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/logs/runtime.log" "$GITHUB_WORKSPACE/unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/.cache/mesa-tu-macos27-configure.log" <<'PY'
           import re, sys
           from pathlib import Path
-          text = Path(sys.argv[1]).read_text(errors='replace').replace('\r', '\n')
-          lines = [line.strip() for line in text.splitlines() if line.strip()]
-          lines = [line for line in lines if not re.match(r'^== ipsw: (OS - .*MiB|OS - up to|extracting|remote|.*MiB/s|warning - bytes)', line)]
+          def clean(path):
+              if not Path(path).is_file():
+                  return []
+              text = Path(path).read_text(errors='replace').replace('\r', '\n')
+              return [line.strip() for line in text.splitlines() if line.strip()]
+          lines = clean(sys.argv[2])
+          if not lines or len(lines) < 3:
+              lines = clean(sys.argv[1])
+          if not any(('error' in l.lower() or 'failed' in l.lower() or 'fatal' in l.lower()) for l in lines[-30:]):
+              cfg = clean(sys.argv[3])
+              if cfg:
+                  lines = cfg
           for line in lines[-10:]:
               print('::error::' + line[:900], flush=True)
           PY
@@ -131,6 +140,27 @@ jobs:
           cat "$WORK/generated.json"
           cat "$WORK/inputs.json"
           df -h /
+
+      - name: Publish runtime debug logs
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: zxc10089/UniXNU-iceland
+        run: |
+          set -euo pipefail
+          WORK="$GITHUB_WORKSPACE/unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos"
+          OUT="$RUNNER_TEMP/debug"
+          mkdir -p "$OUT"
+          for spec in "$RUNNER_TEMP/runtime-build.log:runtime-build.log" "$WORK/logs/runtime.log:runtime.log" "$WORK/tree/.cache/mesa-tu-macos27-configure.log:mesa-configure.log" "$WORK/tree/.cache/mesa-tu-macos27-build.log:mesa-build.log" "$WORK/tree/.cache/mesa-tu-macos27-configure.log:mesa-configure.log"; do
+            src="${spec%%:*} handled"; src="${spec%:*}"; dst="${spec##*:}"
+            if [ -f "$src" ]; then cp "$src" "$OUT/$dst"; fi
+          done
+          ls -lh "$OUT" || true
+          if ls "$OUT"/* >/dev/null 2>&1; then
+            gh release view runtime-debug --repo "$GH_REPO" >/dev/null 2>&1 || \
+              gh release create runtime-debug --repo "$GH_REPO" --title "Runtime debug logs" --notes "Debug logs from macOS runtime build attempts." --prerelease
+            gh release upload runtime-debug "$OUT"/* --repo "$GH_REPO" --clobber
+          fi
 
       - name: Upload runtime artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -165,4 +195,4 @@ jobs:
             --repo "$GH_REPO" \
             --clobber
 
-# runtime 5
+# runtime 6
