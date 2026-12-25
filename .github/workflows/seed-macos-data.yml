@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   seed:
@@ -132,6 +132,20 @@ jobs:
           print('VOLUME_HASH=' + meta['sha256'])
           PY
 
+      - name: Publish Data seed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view data-seed >/dev/null 2>&1 || \
+            gh release create data-seed \
+              --title "Iceland macOS Data seed" \
+              --notes "Packed first-install macOS Data seed for OnePlus Pad 3 Pro (APFS Data volume UUID 0D5A03BA-A045-4978-B6C0-F38FEBD8EC96)." \
+              --prerelease
+          gh release upload data-seed \
+            "$RUNNER_TEMP/data.dbr" \
+            "$RUNNER_TEMP/data.dbr.sha256" \
+            --clobber
+
       - name: Upload Data seed artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -143,4 +157,4 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-# retry 11
+# retry 12
