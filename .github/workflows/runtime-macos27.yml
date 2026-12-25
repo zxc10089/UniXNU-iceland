@@ -60,6 +60,7 @@ jobs:
           for tool in git make clang clang++ cmake ninja xcrun codesign hdiutil bison flex cargo rustc rustup; do
             printf '%-12s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
           done
+          ls -la "$GITHUB_WORKSPACE"
 
       - name: Install prebuilt toolchain from conda-forge
         run: |
@@ -100,7 +101,13 @@ jobs:
           export PATH="$RUNNER_TEMP/toolchain/bin:$HOME/.cargo/bin:$PATH"
           command -v llvm-as llvm-objcopy glslangValidator bison cargo
           cd "$GITHUB_WORKSPACE/unixnu"
-          ./unixnu build runtime -D ../UniXNU-iceland --data-ramdisk "$RUNNER_TEMP/data.dbr"
+          set +e
+          ./unixnu build runtime -D "$GITHUB_WORKSPACE/device" --data-ramdisk "$RUNNER_TEMP/data.dbr" 2>&1 | tee "$RUNNER_TEMP/runtime-build.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            tail -c 3000 "$RUNNER_TEMP/runtime-build.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit "$status"
+          fi
           WORK="$GITHUB_WORKSPACE/unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/runtime"
           ls -lh "$WORK"
           cat "$WORK/generated.json"
@@ -140,4 +147,4 @@ jobs:
             --repo "$GH_REPO" \
             --clobber
 
-# runtime 2
+# runtime 3
