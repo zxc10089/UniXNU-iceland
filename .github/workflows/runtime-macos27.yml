@@ -133,6 +133,13 @@ jobs:
           echo "Adreno740 submodule: $(git -C drivers/Adreno740 rev-parse HEAD)"
           echo "AdrenoMetal submodule: $(git -C drivers/AdrenoMetal rev-parse HEAD)"
 
+      - name: Select device defconfig
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/unixnu"
+          ./unixnu defconfig iceland_macos_defconfig -D "$GITHUB_WORKSPACE/device"
+          grep -E 'XNU_OWNER_DATA_VOLUME_UUID' "$GITHUB_WORKSPACE/unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/.config"
+
       - name: Build runtime inputs
         run: |
           export PATH="$RUNNER_TEMP/toolchain/bin:$HOME/.cargo/bin:$PATH"
@@ -222,4 +229,4 @@ jobs:
             --repo "$GH_REPO" \
             --clobber
 
-# runtime 8
+# runtime 9
