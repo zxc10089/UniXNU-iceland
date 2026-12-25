@@ -1,0 +1,85 @@
+name: Finalize runtime GPU addon
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/finalize-runtime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: finalize-runtime
+  cancel-in-progress: true
+
+jobs:
+  finalize:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - name: Check out UniXNU scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zhangxucheng018/UniXNU
+          ref: main
+          path: unixnu
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.13"
+
+      - name: Download intermediate GPU addon
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/final"
+          curl -fsSL --retry 3 'https://github.com/zxc10089/UniXNU-iceland/releases/download/runtime-macos27/gpuaddon.bin' -o "$RUNNER_TEMP/final/addon-12.bin"
+          python3 - "$RUNNER_TEMP/final/addon-12.bin" <<'PY'
+          import hashlib, struct, sys
+          from pathlib import Path
+          data = Path(sys.argv[1]).read_bytes()
+          count = struct.unpack_from('<I', data, 8)[0]
+          digest = hashlib.sha256(data).hexdigest()
+          print('downloaded addon count', count, 'bytes', len(data), 'sha256', digest)
+          assert count == 12, count
+          assert digest == '17b4d508110f9685e284300dee4823d35edd3f838c170b167eccbeaf4d6662b3', digest
+          print('intermediate addon matches bootstrap (12 entries)')
+          PY
+
+      - name: Build absent-service and append .skipbuddy template
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/unixnu/scripts/absent-service/build.py" "$RUNNER_TEMP/absent" macos27
+          cat "$RUNNER_TEMP/absent/report.json"
+          python3 "$GITHUB_WORKSPACE/unixnu/scripts/addon-add-dir.py" "$RUNNER_TEMP/final/addon-12.bin" "$RUNNER_TEMP/final/absent-addon.bin" bin "$RUNNER_TEMP/absent/bin"
+          mkdir -p "$RUNNER_TEMP/template"
+          printf '\n' > "$RUNNER_TEMP/template/.skipbuddy"
+          python3 "$GITHUB_WORKSPACE/unixnu/scripts/addon-add-dir.py" "$RUNNER_TEMP/final/absent-addon.bin" "$RUNNER_TEMP/final/template-addon.bin" 'Library/User Template/Non_localized' "$RUNNER_TEMP/template"
+          python3 - "$RUNNER_TEMP/final/template-addon.bin" <<'PY'
+          import hashlib, struct, sys
+          from pathlib import Path
+          data = Path(sys.argv[1]).read_bytes()
+          count = struct.unpack_from('<I', data, 8)[0]
+          digest = hashlib.sha256(data).hexdigest()
+          print('final addon count', count, 'bytes', len(data), 'sha256', digest)
+          assert count == 14, count
+          assert digest == '60101b0437def0ab6953bfcd38361eee3336cf1ee8cf5a7e49040fd745a1ba94', digest
+          print('MATCH: recomposed addon is byte-identical to the recorded final addon')
+          PY
+          mkdir -p "$RUNNER_TEMP/publish"
+          cp "$RUNNER_TEMP/final/template-addon.bin" "$RUNNER_TEMP/publish/gpuaddon.bin"
+
+      - name: Publish finalized GPU addon
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: zxc10089/UniXNU-iceland
+        run: |
+          set -euo pipefail
+          gh release upload runtime-macos27 "$RUNNER_TEMP/publish/gpuaddon.bin" --repo "$GH_REPO" --clobber
+          curl -fsSL --retry 3 'https://github.com/zxc10089/UniXNU-iceland/releases/download/runtime-macos27/gpuaddon.bin' -o "$RUNNER_TEMP/publish/downloaded.bin"
+          shasum -a 256 "$RUNNER_TEMP/publish/downloaded.bin"
+          test "$(shasum -a 256 "$RUNNER_TEMP/publish/downloaded.bin" | awk '{print $1}')" = '60101b0437def0ab6953bfcd38361eee3336cf1ee8cf5a7e49040fd745a1ba94'
