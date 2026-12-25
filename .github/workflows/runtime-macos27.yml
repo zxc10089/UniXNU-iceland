@@ -20,9 +20,6 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 240
     env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
-      HOMEBREW_NO_ENV_HINTS: 1
       UNIXNU_DEVICE: ${{ github.workspace }}/device
     steps:
       - name: Check out device repository
@@ -52,15 +49,45 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install host tools
+      - name: Probe host
         run: |
-          df -h /
-          brew install llvm lld mtools dtc glslang bison unifdef
-          for tool in git make clang cmake ninja unifdef ld.lld mformat mcopy dtc glslangValidator bison; do
-            printf '%-18s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
-          done
+          uname -m
+          sw_vers
+          xcode-select -p
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-path
+          df -h /
+          for tool in git make clang clang++ cmake ninja xcrun codesign hdiutil bison flex cargo rustc rustup; do
+            printf '%-12s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
+          done
+
+      - name: Install prebuilt toolchain from conda-forge
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mm"
+          curl -LsSf --retry 3 https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xj -C "$RUNNER_TEMP/mm" bin/micromamba
+          MM="$RUNNER_TEMP/mm/bin/micromamba"
+          "$MM" --version
+          "$MM" create -y -p "$RUNNER_TEMP/toolchain" -c conda-forge --override-channels 'llvm-tools>=21' 'glslang>=16' 'bison>=3.8'
+          echo "$RUNNER_TEMP/toolchain/bin" >> "$GITHUB_PATH"
+          ls "$RUNNER_TEMP/toolchain/bin" | grep -E 'llvm|glslang|bison' | head -40
+          "$RUNNER_TEMP/toolchain/bin/llvm-as" --version | head -3
+          "$RUNNER_TEMP/toolchain/bin/llvm-objcopy" --version | head -2
+          "$RUNNER_TEMP/toolchain/bin/glslangValidator" --version | head -2
+          "$RUNNER_TEMP/toolchain/bin/bison" --version | head -1
+
+      - name: Ensure Rust 1.98 with rust-src
+        run: |
+          set -euo pipefail
+          if [ -x "$HOME/.cargo/bin/rustup" ]; then export PATH="$HOME/.cargo/bin:$PATH"; fi
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.98.0 --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          cargo +1.98.0 --version
+          rustc +1.98.0 --version
 
       - name: Download Data seed
         run: |
@@ -70,6 +97,8 @@ jobs:
 
       - name: Build runtime inputs
         run: |
+          export PATH="$RUNNER_TEMP/toolchain/bin:$HOME/.cargo/bin:$PATH"
+          command -v llvm-as llvm-objcopy glslangValidator bison cargo
           cd "$GITHUB_WORKSPACE/unixnu"
           ./unixnu build runtime -D ../UniXNU-iceland --data-ramdisk "$RUNNER_TEMP/data.dbr"
           WORK="$GITHUB_WORKSPACE/unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/runtime"
@@ -111,4 +140,4 @@ jobs:
             --repo "$GH_REPO" \
             --clobber
 
-# runtime 1
+# runtime 2
