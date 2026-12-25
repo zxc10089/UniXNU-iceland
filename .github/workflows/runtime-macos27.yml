@@ -15,6 +15,11 @@ concurrency:
   group: runtime-macos27
   cancel-in-progress: true
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+
 jobs:
   runtime:
     runs-on: macos-26-intel
@@ -49,6 +54,11 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Install ipsw tool
+        run: |
+          brew install blacktop/tap/ipsw
+          ipsw version
+
       - name: Probe host
         run: |
           uname -m
@@ -57,7 +67,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk macosx --show-sdk-path
           df -h /
-          for tool in git make clang clang++ cmake ninja xcrun codesign hdiutil bison flex cargo rustc rustup; do
+          for tool in git make clang clang++ cmake ninja xcrun codesign hdiutil bison flex cargo rustc rustup ipsw; do
             printf '%-12s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
           done
           ls -la "$GITHUB_WORKSPACE"
@@ -99,7 +109,7 @@ jobs:
       - name: Build runtime inputs
         run: |
           export PATH="$RUNNER_TEMP/toolchain/bin:$HOME/.cargo/bin:$PATH"
-          command -v llvm-as llvm-objcopy glslangValidator bison cargo
+          command -v llvm-as llvm-objcopy glslangValidator bison cargo ipsw
           cd "$GITHUB_WORKSPACE/unixnu"
           set +e
           ./unixnu build runtime -D "$GITHUB_WORKSPACE/device" --data-ramdisk "$RUNNER_TEMP/data.dbr" > "$RUNNER_TEMP/runtime-build.log" 2>&1
@@ -155,4 +165,4 @@ jobs:
             --repo "$GH_REPO" \
             --clobber
 
-# runtime 4
+# runtime 5
