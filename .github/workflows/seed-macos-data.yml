@@ -48,13 +48,23 @@ jobs:
       - name: Install ipsw tool
         run: brew install blacktop/tap/ipsw
 
-      - name: Free runner disk space
+      - name: Ensure runner disk space
         run: |
           df -h /
-          sudo rm -rf /Applications/Xcode*.app
-          sudo rm -rf /Library/Developer/CoreSimulator/Images /Library/Developer/CoreSimulator/Volumes
-          rm -rf "$HOME/Library/Developer/CoreSimulator" "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Caches/Homebrew"
-          df -h /
+          FREE_MIB=$(df -Pm / | awk 'NR==2 {print $4}')
+          echo "::notice::Free disk before cleanup: ${FREE_MIB} MiB"
+          if [ "$FREE_MIB" -lt 40960 ]; then
+            echo "::notice::Free disk below 40 GiB; deleting simulator images and Homebrew cache only"
+            sudo rm -rf /Library/Developer/CoreSimulator/Images /Library/Developer/CoreSimulator/Volumes || true
+            rm -rf "$HOME/Library/Caches/Homebrew" || true
+            df -h /
+            FREE_MIB=$(df -Pm / | awk 'NR==2 {print $4}')
+            echo "::notice::Free disk after cache cleanup: ${FREE_MIB} MiB"
+          fi
+          if [ "$FREE_MIB" -lt 40960 ]; then
+            echo "::error::Free disk is ${FREE_MIB} MiB (below 40 GiB); fast path will not delete Xcode"
+            exit 1
+          fi
 
       - name: Download and decode macOS OS disk image
         id: os
@@ -133,4 +143,4 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-# retry 10
+# retry 11
