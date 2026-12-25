@@ -1,0 +1,114 @@
+name: Build macOS runtime inputs
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/runtime-macos27.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: runtime-macos27
+  cancel-in-progress: true
+
+jobs:
+  runtime:
+    runs-on: macos-26-intel
+    timeout-minutes: 240
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+      UNIXNU_DEVICE: ${{ github.workspace }}/device
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: device
+
+      - name: Check out SM8850 SoC repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: KMUIPRO/UniXNU-sm8850-common
+          ref: 6eb6d2e5fa6d14778b44339929d28471a51eef1b
+          path: UniXNU-sm8850-common
+          persist-credentials: false
+
+      - name: Check out UniXNU build scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zhangxucheng018/UniXNU
+          ref: main
+          path: unixnu
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.13"
+
+      - name: Install host tools
+        run: |
+          df -h /
+          brew install llvm lld mtools dtc glslang bison unifdef
+          for tool in git make clang cmake ninja unifdef ld.lld mformat mcopy dtc glslangValidator bison; do
+            printf '%-18s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
+          done
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-path
+
+      - name: Download Data seed
+        run: |
+          curl -fsSL --retry 3 'https://github.com/zxc10089/UniXNU-iceland/releases/download/data-seed/data.dbr' -o "$RUNNER_TEMP/data.dbr"
+          ls -lh "$RUNNER_TEMP/data.dbr"
+          shasum -a 256 "$RUNNER_TEMP/data.dbr"
+
+      - name: Build runtime inputs
+        run: |
+          cd "$GITHUB_WORKSPACE/unixnu"
+          ./unixnu build runtime -D ../UniXNU-iceland --data-ramdisk "$RUNNER_TEMP/data.dbr"
+          WORK="$GITHUB_WORKSPACE/unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/runtime"
+          ls -lh "$WORK"
+          cat "$WORK/generated.json"
+          cat "$WORK/inputs.json"
+          df -h /
+
+      - name: Upload runtime artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iceland-macos-runtime
+          path: |
+            unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/runtime/gpuaddon.bin
+            unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/runtime/owner-trust.bundle
+            unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/runtime/generated.json
+            unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/runtime/inputs.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - name: Publish runtime release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: zxc10089/UniXNU-iceland
+        run: |
+          WORK="$GITHUB_WORKSPACE/unixnu/out/iceland/macos-27.3-26C5035r/iceland_macos/runtime"
+          gh release view runtime-macos27 --repo "$GH_REPO" >/dev/null 2>&1 || \
+            gh release create runtime-macos27 \
+              --repo "$GH_REPO" \
+              --title "Iceland macOS 27.3 runtime inputs" \
+              --notes "Owner trust cache and GPU addon generated from UniversalMac_27.3_26C5035r_Restore.ipsw for OnePlus Pad 3 Pro (OPD2513)." \
+              --prerelease
+          gh release upload runtime-macos27 \
+            "$WORK/gpuaddon.bin" \
+            "$WORK/owner-trust.bundle" \
+            "$WORK/generated.json" \
+            "$WORK/inputs.json" \
+            --repo "$GH_REPO" \
+            --clobber
+
+# runtime 1
